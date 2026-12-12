@@ -1,0 +1,110 @@
+@import "tailwindcss";
+
+:root {
+  --paper: #f7f5f0;
+  --surface: #fffefa;
+  --ink: #292520;
+  --muted: #8f8980;
+  --line: #ece9e2;
+  --berry: #914d43;
+  --berry-dark: #71392f;
+  --sage: #66765f;
+  --font-ui: Arial, Helvetica, sans-serif;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-berry: var(--berry);
+  --color-sage: var(--sage);
+  --font-sans: var(--font-ui);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--paper);
+}
+
+body {
+  min-height: 100vh;
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+::selection {
+  background: #e8d2c8;
+  color: var(--ink);
+}
+
+.serif {
+  font-family: Georgia, "Times New Roman", serif;
+  letter-spacing: -0.035em;
+}
+
+.soft-shadow {
+  box-shadow: 0 12px 40px rgb(52 42 32 / 5%);
+}
+
+.photo-cover {
+  background-position: center;
+  background-size: cover;
+}
+
+.scrollbar-none {
+  scrollbar-width: none;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+.form-input {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  border: 1px solid #e8e3da;
+  border-radius: 12px;
+  background: #fffefa;
+  padding: 9px 11px;
+  color: #51483f;
+  font-size: 12px;
+  outline: none;
+  transition: border-color 150ms ease;
+}
+
+.form-input::placeholder {
+  color: #b0a89d;
+}
+
+.form-input:focus {
+  border-color: #a96c55;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+}
