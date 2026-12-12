@@ -457,6 +457,22 @@ create policy "owners can read own businesses"
 on public.businesses for select to authenticated
 using (public.is_business_owner(id));
 
+grant usage on schema public to anon, authenticated;
+grant select, update on public.businesses to authenticated;
+grant select on public.business_members to authenticated;
+grant select, insert, update, delete on public.ingredients,
+  public.recipes,
+  public.recipe_ingredients,
+  public.products,
+  public.product_variants,
+  public.product_images,
+  public.customers,
+  public.orders,
+  public.order_items,
+  public.payments
+to authenticated;
+grant select on public.products, public.product_variants, public.product_images to anon;
+
 create or replace function public.get_public_business_contacts(target_business_ids uuid[])
 returns table (business_id uuid, whatsapp_phone text)
 language sql
