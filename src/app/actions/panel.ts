@@ -1,7 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { requireBusinessContext } from "@/lib/auth";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export type AccountActionState = {
@@ -438,7 +440,9 @@ export async function updateBusinessSettings(
   formData: FormData,
 ): Promise<AccountActionState> {
   const { supabase, businessId, role } = await requireBusinessContext();
-  if (role !== "owner") return { error: "Solo Kim puede cambiar los datos del negocio." };
+  if (!["owner", "admin"].includes(role)) {
+    return { error: "No tienes permisos para cambiar los datos del negocio." };
+  }
 
   const rawPhone = String(formData.get("whatsapp_phone") ?? "").trim();
   const phone = rawPhone.replace(/[+\s()-]/g, "");
@@ -471,7 +475,9 @@ export async function updateOwnerEmail(
   formData: FormData,
 ): Promise<AccountActionState> {
   const { user, role } = await requireBusinessContext();
-  if (role !== "owner") return { error: "Solo Kim puede cambiar los datos de acceso." };
+  if (!["owner", "admin"].includes(role)) {
+    return { error: "No tienes permisos para cambiar los datos de acceso." };
+  }
 
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   const currentPassword = String(formData.get("current_password") ?? "");
@@ -504,7 +510,9 @@ export async function updateOwnerPassword(
   formData: FormData,
 ): Promise<AccountActionState> {
   const { user, role } = await requireBusinessContext();
-  if (role !== "owner") return { error: "Solo Kim puede cambiar los datos de acceso." };
+  if (!["owner", "admin"].includes(role)) {
+    return { error: "No tienes permisos para cambiar los datos de acceso." };
+  }
 
   const currentPassword = String(formData.get("current_password") ?? "");
   const newPassword = String(formData.get("new_password") ?? "");
@@ -527,4 +535,145 @@ export async function updateOwnerPassword(
   if (error) return { error: "No se pudo cambiar la contraseña. Comprueba los requisitos de seguridad de Supabase." };
   revalidatePath("/panel");
   return { success: "Contraseña actualizada correctamente." };
+}
+
+export async function inviteBusinessAdmin(
+  _previousState: AccountActionState,
+  formData: FormData,
+): Promise<AccountActionState> {
+  const { businessId, role } = await requireBusinessContext();
+  if (role !== "owner") {
+    return { error: "Solo Kim puede invitar administradores." };
+  }
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    return { error: "Configura SUPABASE_SERVICE_ROLE_KEY solo en el servidor para habilitar invitaciones." };
+  }
+
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { error: "Ingresa un correo válido." };
+  }
+
+  const admin = createSupabaseAdminClient();
+  const { data: userPage, error: listError } = await admin.auth.admin.listUsers({
+    page: 1,
+    perPage: 1000,
+  });
+  if (listError) return { error: "No se pudo verificar si el usuario ya existe." };
+
+  const existingUser = userPage.users.find(
+    (user) => user.email?.toLowerCase() === email,
+  );
+  if (existingUser) {
+    const { data: existingMembership, error: membershipError } = await admin
+      .from("business_members")
+      .select("role")
+      .eq("business_id", businessId)
+      .eq("user_id", existingUser.id)
+      .maybeSingle();
+    if (membershipError) {
+      return { error: "No se pudo verificar el acceso existente." };
+    }
+    if (existingMembership) {
+      return { error: "Esta cuenta ya tiene acceso a DeliciasNegrita." };
+    }
+
+    const { error } = await admin.from("business_members").insert({
+      business_id: businessId,
+      user_id: existingUser.id,
+      role: "admin",
+    });
+    if (error) return { error: "No se pudo asignar el rol de administrador." };
+    revalidatePath("/panel");
+    return { success: "Cuenta existente habilitada como administradora. Puede ingresar con su contraseña actual." };
+  }
+
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
+  if (!siteUrl) {
+    return { error: "Falta configurar NEXT_PUBLIC_SITE_URL para crear un enlace de invitación válido." };
+  }
+  const redirectTo = new URL(
+    "/auth/callback?next=%2Fcuenta%2Fnueva-contrasena",
+    siteUrl,
+  ).toString();
+  const { data, error: inviteError } = await admin.auth.admin.inviteUserByEmail(
+    email,
+    { redirectTo },
+  );
+  if (inviteError) return { error: "No se pudo enviar la invitación. Verifica la configuración de correo de Supabase." };
+  if (!data.user) return { error: "Supabase no devolvió la cuenta invitada." };
+
+  const { error: membershipError } = await admin.from("business_members").insert({
+    business_id: businessId,
+    user_id: data.user.id,
+    role: "admin",
+  });
+  if (membershipError) {
+    const { error: cleanupError } = await admin.auth.admin.deleteUser(data.user.id);
+    if (cleanupError) {
+      return { error: "Se envió la invitación, pero no se pudo asignar el acceso ni limpiar la cuenta. Contacta soporte." };
+    }
+    return { error: "No se pudo asignar el rol; se canceló la cuenta invitada." };
+  }
+
+  revalidatePath("/panel");
+  return { success: "Invitación enviada. La persona deberá aceptarla y crear su propia contraseña." };
+}
+
+export async function removeBusinessAdmin(
+  _previousState: AccountActionState,
+  formData: FormData,
+): Promise<AccountActionState> {
+  const { businessId, role } = await requireBusinessContext();
+  if (role !== "owner") {
+    return { error: "Solo Kim puede quitar administradores." };
+  }
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    return { error: "Configura SUPABASE_SERVICE_ROLE_KEY solo en el servidor para gestionar administradores." };
+  }
+
+  const userId = String(formData.get("user_id") ?? "").trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId)) {
+    return { error: "La cuenta seleccionada no es válida." };
+  }
+
+  const admin = createSupabaseAdminClient();
+  const { data, error } = await admin
+    .from("business_members")
+    .delete()
+    .eq("business_id", businessId)
+    .eq("user_id", userId)
+    .eq("role", "admin")
+    .select("user_id")
+    .maybeSingle();
+  if (error) return { error: "No se pudo quitar el acceso a la cuenta." };
+  if (!data) return { error: "No se encontró una cuenta administradora para quitar." };
+
+  revalidatePath("/panel");
+  return { success: "Se quitó el acceso de administrador. La cuenta Supabase no fue eliminada." };
+}
+
+export async function completeInvitedAdminPassword(
+  _previousState: AccountActionState,
+  formData: FormData,
+): Promise<AccountActionState> {
+  const { supabase, role } = await requireBusinessContext();
+  if (role !== "admin") {
+    return { error: "Este enlace es solo para una cuenta administradora invitada." };
+  }
+
+  const password = String(formData.get("password") ?? "");
+  const confirmation = String(formData.get("confirm_password") ?? "");
+  if (password.length < 12) {
+    return { error: "La contraseña debe tener al menos 12 caracteres." };
+  }
+  if (password !== confirmation) {
+    return { error: "Las contraseñas no coinciden." };
+  }
+
+  const { error } = await supabase.auth.updateUser({ password });
+  if (error) return { error: "No se pudo guardar la contraseña. Inténtalo nuevamente." };
+
+  revalidatePath("/panel");
+  redirect("/panel");
 }

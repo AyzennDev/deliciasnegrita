@@ -48,7 +48,7 @@ export default function LoginForm({ configured }: { configured: boolean }) {
         {pending ? "Ingresando…" : "Ingresar al panel"}
       </button>
       <p className="text-center text-[10px] leading-5 text-[#9a9187]">
-        Acceso privado para Kim. Los clientes pueden consultar el catálogo sin una cuenta.
+        Acceso privado para Kim y administradoras invitadas. Los clientes pueden consultar el catálogo sin una cuenta.
       </p>
     </form>
   );

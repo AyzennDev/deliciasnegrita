@@ -5,7 +5,7 @@ export function createSupabaseAdminClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !serviceRoleKey) {
-    throw new Error("Falta configurar la credencial privada del webhook.");
+    throw new Error("Falta configurar SUPABASE_SERVICE_ROLE_KEY en el servidor.");
   }
 
   return createClient(url, serviceRoleKey, {

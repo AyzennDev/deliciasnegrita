@@ -3,6 +3,7 @@ import PanelDashboard, {
   type PanelData,
 } from "@/components/panel-dashboard";
 import { requireBusinessContext } from "@/lib/auth";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 export default function PanelPage() {
   return (
@@ -73,6 +74,41 @@ async function PanelDataLoader() {
     throw new Error("No se encontró el negocio asociado a esta cuenta.");
   }
 
+  let administrators: PanelData["administrators"] = [];
+  let administratorError = "";
+  const hasAdminServiceKey = Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY);
+  const userManagementConfigured =
+    hasAdminServiceKey && Boolean(process.env.NEXT_PUBLIC_SITE_URL);
+
+  if (role === "owner" && hasAdminServiceKey) {
+    const adminSupabase = createSupabaseAdminClient();
+    const [membersResult, authUsersResult] = await Promise.all([
+      adminSupabase
+        .from("business_members")
+        .select("user_id, role, created_at")
+        .eq("business_id", businessId)
+        .eq("role", "admin")
+        .order("created_at", { ascending: true }),
+      adminSupabase.auth.admin.listUsers({ page: 1, perPage: 1000 }),
+    ]);
+
+    if (membersResult.error || authUsersResult.error) {
+      administratorError = "No se pudo cargar la lista de administradores. Revisa la migración de roles y la clave privada del servidor.";
+    } else {
+      const emailByUserId = new Map(
+        authUsersResult.data.users.map((authUser) => [
+          authUser.id,
+          authUser.email ?? "Correo no disponible",
+        ]),
+      );
+      administrators = membersResult.data.map((member) => ({
+        id: member.user_id,
+        email: emailByUserId.get(member.user_id) ?? "Correo no disponible",
+        createdAt: member.created_at,
+      }));
+    }
+  }
+
   const ingredientById = new Map(
     (ingredientsResult.data ?? []).map((ingredient) => [ingredient.id, ingredient]),
   );
@@ -137,6 +173,9 @@ async function PanelDataLoader() {
     whatsappPhone: businessResult.data.whatsapp_phone ?? "",
     whatsappPhoneNumberId: businessResult.data.whatsapp_phone_number_id ?? "",
     role,
+    administrators,
+    userManagementConfigured,
+    administratorError,
     today: new Intl.DateTimeFormat("sv-SE", {
       timeZone: "America/Santiago",
       year: "numeric",

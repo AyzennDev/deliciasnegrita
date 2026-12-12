@@ -14,7 +14,7 @@ create table public.businesses (
 create table public.business_members (
   business_id uuid not null references public.businesses(id) on delete cascade,
   user_id uuid not null references auth.users(id) on delete cascade,
-  role text not null default 'owner' check (role in ('owner', 'staff')),
+  role text not null default 'owner' check (role in ('owner', 'admin', 'staff')),
   created_at timestamptz not null default now(),
   primary key (business_id, user_id)
 );
@@ -37,6 +37,25 @@ $$;
 
 revoke all on function public.is_business_owner(uuid) from public, anon;
 grant execute on function public.is_business_owner(uuid) to authenticated;
+
+create or replace function public.is_business_admin(target_business_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.business_members
+    where business_id = target_business_id
+      and user_id = auth.uid()
+      and role in ('owner', 'admin')
+  );
+$$;
+
+revoke all on function public.is_business_admin(uuid) from public, anon;
+grant execute on function public.is_business_admin(uuid) to authenticated;
 
 create table public.ingredients (
   id uuid primary key default gen_random_uuid(),
@@ -453,13 +472,15 @@ create trigger orders_updated_at
 before update on public.orders
 for each row execute function public.set_updated_at();
 
-create policy "owners can read own businesses"
+create policy "business admins can read businesses"
 on public.businesses for select to authenticated
-using (public.is_business_owner(id));
+using (public.is_business_admin(id));
 
 grant usage on schema public to anon, authenticated;
 grant select, update on public.businesses to authenticated;
 grant select on public.business_members to authenticated;
+grant usage on schema public to service_role;
+grant select, insert, delete on public.business_members to service_role;
 grant select, insert, update, delete on public.ingredients,
   public.recipes,
   public.recipe_ingredients,
@@ -494,10 +515,10 @@ $$;
 revoke all on function public.get_public_business_contacts(uuid[]) from public;
 grant execute on function public.get_public_business_contacts(uuid[]) to anon, authenticated;
 
-create policy "owners can update business contact"
+create policy "business admins can update business contact"
 on public.businesses for update to authenticated
-using (public.is_business_owner(id))
-with check (public.is_business_owner(id));
+using (public.is_business_admin(id))
+with check (public.is_business_admin(id));
 
 create policy "users can read own membership"
 on public.business_members for select to authenticated
@@ -523,7 +544,7 @@ begin
   loop
     execute format('alter table public.%I enable row level security', table_name);
     execute format(
-      'create policy "business owners manage rows" on public.%I for all to authenticated using (public.is_business_owner(business_id)) with check (public.is_business_owner(business_id))',
+      'create policy "business admins manage rows" on public.%I for all to authenticated using (public.is_business_admin(business_id)) with check (public.is_business_admin(business_id))',
       table_name
     );
   end loop;
@@ -570,29 +591,29 @@ create policy "public can view product images"
 on storage.objects for select to anon, authenticated
 using (bucket_id = 'product-images');
 
-create policy "business owners can upload product images"
+create policy "business admins can upload product images"
 on storage.objects for insert to authenticated
 with check (
   bucket_id = 'product-images'
-  and public.is_business_owner((storage.foldername(name))[1]::uuid)
+  and public.is_business_admin((storage.foldername(name))[1]::uuid)
 );
 
-create policy "business owners can update product images"
+create policy "business admins can update product images"
 on storage.objects for update to authenticated
 using (
   bucket_id = 'product-images'
-  and public.is_business_owner((storage.foldername(name))[1]::uuid)
+  and public.is_business_admin((storage.foldername(name))[1]::uuid)
 )
 with check (
   bucket_id = 'product-images'
-  and public.is_business_owner((storage.foldername(name))[1]::uuid)
+  and public.is_business_admin((storage.foldername(name))[1]::uuid)
 );
 
-create policy "business owners can delete product images"
+create policy "business admins can delete product images"
 on storage.objects for delete to authenticated
 using (
   bucket_id = 'product-images'
-  and public.is_business_owner((storage.foldername(name))[1]::uuid)
+  and public.is_business_admin((storage.foldername(name))[1]::uuid)
 );
 
 create or replace function public.register_order_payment(

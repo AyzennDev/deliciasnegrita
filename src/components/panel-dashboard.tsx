@@ -24,7 +24,9 @@ import {
   createOrder,
   createProduct,
   createRecipe,
+  inviteBusinessAdmin,
   registerPayment,
+  removeBusinessAdmin,
   updateOwnerEmail,
   updateOwnerPassword,
   updateBusinessSettings,
@@ -83,6 +85,12 @@ type PanelOrder = {
   balance: number;
 };
 
+type PanelAdministrator = {
+  id: string;
+  email: string;
+  createdAt: string;
+};
+
 export type PanelData = {
   businessName: string;
   ownerName: string;
@@ -90,6 +98,9 @@ export type PanelData = {
   whatsappPhone: string;
   whatsappPhoneNumberId: string;
   role: string;
+  administrators: PanelAdministrator[];
+  userManagementConfigured: boolean;
+  administratorError: string;
   today: string;
   ingredients: PanelIngredient[];
   recipes: PanelRecipe[];
@@ -189,7 +200,7 @@ export default function PanelDashboard({ data }: { data: PanelData }) {
           <div className="flex items-center gap-3">
             <span className="hidden text-right sm:block">
               <span className="block text-[11px] font-medium text-[#51483f]">{data.ownerName}</span>
-              <span className="block text-[9px] text-[#9b9389]">Dueña</span>
+            <span className="block text-[9px] text-[#9b9389]">{data.role === "owner" ? "Dueña" : "Administradora"}</span>
             </span>
             <form action={logout}>
               <button aria-label="Cerrar sesión" title="Cerrar sesión" className="flex size-9 items-center justify-center rounded-full border border-[#e4ded5] text-[#82796f] transition hover:bg-[#eee9e1]">
@@ -256,6 +267,10 @@ export default function PanelDashboard({ data }: { data: PanelData }) {
             email={data.ownerEmail}
             whatsappPhone={data.whatsappPhone}
             whatsappPhoneNumberId={data.whatsappPhoneNumberId}
+            administrators={data.administrators}
+            canManageUsers={data.role === "owner"}
+            userManagementConfigured={data.userManagementConfigured}
+            administratorError={data.administratorError}
           />
         )}
       </div>
@@ -799,10 +814,18 @@ function AccountSection({
   email,
   whatsappPhone,
   whatsappPhoneNumberId,
+  administrators,
+  canManageUsers,
+  userManagementConfigured,
+  administratorError,
 }: {
   email: string;
   whatsappPhone: string;
   whatsappPhoneNumberId: string;
+  administrators: PanelAdministrator[];
+  canManageUsers: boolean;
+  userManagementConfigured: boolean;
+  administratorError: string;
 }) {
   const [businessState, businessAction, businessPending] = useActionState(
     updateBusinessSettings,
@@ -814,6 +837,14 @@ function AccountSection({
   );
   const [passwordState, passwordAction, passwordPending] = useActionState(
     updateOwnerPassword,
+    {},
+  );
+  const [inviteState, inviteAction, invitePending] = useActionState(
+    inviteBusinessAdmin,
+    {},
+  );
+  const [removeState, removeAction, removePending] = useActionState(
+    removeBusinessAdmin,
     {},
   );
 
@@ -896,6 +927,58 @@ function AccountSection({
           </div>
         </form>
       </section>
+
+      {canManageUsers && (
+        <section className="rounded-[20px] border border-line bg-surface p-5 sm:p-6 xl:col-span-2">
+          <h2 className="serif text-[24px] text-[#342c25]">Administradores</h2>
+          <p className="mt-1 text-xs leading-5 text-[#938d84]">
+            Kim puede invitar y quitar administradores. Las personas invitadas tendrán acceso completo al panel, pero no podrán administrar usuarios.
+          </p>
+          {!userManagementConfigured && (
+            <p role="status" className="mt-4 rounded-xl bg-[#f7f1e9] p-3 text-[11px] leading-5 text-[#845345]">
+              Para habilitar invitaciones configura <code>SUPABASE_SERVICE_ROLE_KEY</code> (solo servidor) y <code>NEXT_PUBLIC_SITE_URL</code>. No uses el prefijo <code>NEXT_PUBLIC_</code> para la clave secreta.
+            </p>
+          )}
+          {administratorError && (
+            <p role="alert" className="mt-4 text-[11px] text-[#a15f56]">{administratorError}</p>
+          )}
+          {administrators.length > 0 && (
+            <div className="mt-4 divide-y divide-[#eee9e1] rounded-xl border border-[#eee9e1] px-3">
+              {administrators.map((administrator) => (
+                <div key={administrator.id} className="flex items-center justify-between gap-3 py-3">
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-medium text-[#51483f]">{administrator.email}</p>
+                    <p className="mt-1 text-[10px] text-[#938d84]">
+                      Administradora · desde {new Intl.DateTimeFormat("es-CL", { dateStyle: "medium" }).format(new Date(administrator.createdAt))}
+                    </p>
+                  </div>
+                  {userManagementConfigured && (
+                    <form action={removeAction}>
+                      <input type="hidden" name="user_id" value={administrator.id} />
+                      <button disabled={removePending} className="rounded-full px-3 py-2 text-[10px] font-semibold text-[#a15f56] transition hover:bg-[#f8eeeb] disabled:opacity-50">
+                        Quitar acceso
+                      </button>
+                    </form>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+          {canManageUsers && userManagementConfigured && (
+            <form action={inviteAction} className="mt-4 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+              <label className="sr-only" htmlFor="admin-invite-email">Correo de la nueva administradora</label>
+              <input required id="admin-invite-email" name="email" type="email" autoComplete="email" placeholder="correo@ejemplo.cl" className="form-input" />
+              <button disabled={invitePending} className="h-10 rounded-full bg-berry px-5 text-xs font-semibold text-white transition hover:bg-berry-dark disabled:opacity-60">
+                {invitePending ? "Enviando…" : "Invitar administradora"}
+              </button>
+            </form>
+          )}
+          <div className="mt-3">
+            <ActionFeedback state={inviteState} />
+            <ActionFeedback state={removeState} />
+          </div>
+        </section>
+      )}
     </div>
   );
 }

@@ -22,7 +22,7 @@ export async function requireBusinessContext() {
 
   if (membershipError) throw new Error("No se pudo validar el acceso al negocio.");
   if (!membership) redirect("/sin-acceso");
-  if (membership.role !== "owner") redirect("/sin-acceso");
+  if (!["owner", "admin"].includes(membership.role)) redirect("/sin-acceso");
 
   return {
     supabase,
