@@ -4,6 +4,7 @@ import {
   CalendarDays,
   ChefHat,
   CircleDollarSign,
+  ImagePlus,
   LogOut,
   Package,
   Settings,
@@ -12,7 +13,8 @@ import {
   WalletCards,
 } from "lucide-react";
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import Image from "next/image";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { logout } from "@/app/actions/auth";
 import {
   type AccountActionState,
@@ -677,10 +679,118 @@ function ProductsSection({
             <input required name="portion_estimate" placeholder="Porciones (ej. 10–12)" className="form-input" />
           </div>
           <label className="block text-[10px] text-[#81796f]">Precio CLP<input required name="price" type="number" min="0" step="1" className="form-input mt-1" /></label>
-          <label className="block text-[10px] text-[#81796f]">Foto (JPG, PNG o WebP · máx. 5 MB)<input name="image" type="file" accept="image/jpeg,image/png,image/webp" className="form-input mt-1 h-auto file:mr-3 file:rounded-full file:border-0 file:bg-[#f2ebe4] file:px-3 file:py-1 file:text-[10px] file:font-medium file:text-[#75483d]" /></label>
+          <ProductPhotoPicker />
           <button className="flex h-10 w-full items-center justify-center rounded-full bg-berry text-xs font-semibold text-white transition hover:bg-berry-dark">Publicar en catálogo</button>
         </form>
       </section>
+    </div>
+  );
+}
+
+function ProductPhotoPicker() {
+  const [file, setFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") setPreviewUrl(reader.result);
+    };
+    reader.onerror = () => setError("No se pudo mostrar la vista previa de la imagen.");
+    reader.readAsDataURL(file);
+    return () => {
+      reader.onload = null;
+      reader.onerror = null;
+      if (reader.readyState === FileReader.LOADING) reader.abort();
+    };
+  }, [file]);
+
+  function chooseFile(event: React.ChangeEvent<HTMLInputElement>) {
+    const selected = event.currentTarget.files?.[0] ?? null;
+    setError("");
+    setPreviewUrl(null);
+
+    if (
+      selected &&
+      !["image/jpeg", "image/png", "image/webp"].includes(selected.type)
+    ) {
+      setError("Elige una imagen JPG, PNG o WebP.");
+      event.currentTarget.value = "";
+      setFile(null);
+      return;
+    }
+    if (selected && selected.size > 5 * 1024 * 1024) {
+      setError("La imagen debe pesar 5 MB o menos.");
+      event.currentTarget.value = "";
+      setFile(null);
+      return;
+    }
+
+    setFile(selected);
+  }
+
+  function removeFile() {
+    if (inputRef.current) inputRef.current.value = "";
+    setFile(null);
+    setPreviewUrl(null);
+    setError("");
+  }
+
+  return (
+    <div>
+      <p className="mb-1.5 text-[10px] font-medium text-[#81796f]">Foto del producto · opcional</p>
+      <input
+        ref={inputRef}
+        id="product-image"
+        name="image"
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        onChange={chooseFile}
+        className="peer sr-only"
+      />
+      <label
+        htmlFor="product-image"
+        className="flex min-h-32 cursor-pointer items-center gap-4 rounded-2xl border border-dashed border-[#d9cfc2] bg-[#faf8f4] p-3 transition hover:border-[#a87862] hover:bg-[#f7f1e9] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#75483d]"
+      >
+        {previewUrl ? (
+          <Image
+            src={previewUrl}
+            alt="Vista previa de la foto del producto"
+            width={96}
+            height={96}
+            unoptimized
+            className="size-24 shrink-0 rounded-xl object-cover"
+          />
+        ) : (
+          <span className="flex size-24 shrink-0 items-center justify-center rounded-xl bg-[#eee6dc] text-[#916956]">
+            <ImagePlus size={27} strokeWidth={1.6} />
+          </span>
+        )}
+        <span className="min-w-0">
+          <span className="block text-xs font-semibold text-[#51483f]">
+            {file ? "Cambiar foto" : "Subir foto del producto"}
+          </span>
+          <span className="mt-1 block text-[10px] leading-4 text-[#938d84]">
+            JPG, PNG o WebP · hasta 5 MB. Se guardará en Supabase Storage.
+          </span>
+          {file && (
+            <span className="mt-1 block truncate text-[10px] text-[#75483d]">{file.name}</span>
+          )}
+        </span>
+      </label>
+      {file && (
+        <button
+          type="button"
+          onClick={removeFile}
+          className="mt-2 text-[10px] font-medium text-[#8a6254] underline underline-offset-2"
+        >
+          Quitar foto
+        </button>
+      )}
+      {error && <p role="alert" className="mt-2 text-[10px] text-[#a15f56]">{error}</p>}
     </div>
   );
 }
